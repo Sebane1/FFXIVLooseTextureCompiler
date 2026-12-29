@@ -6,6 +6,7 @@ using FFXIVLooseTextureCompiler.Export;
 using FFXIVLooseTextureCompiler.ImageProcessing;
 using FFXIVLooseTextureCompiler.Networking;
 using FFXIVLooseTextureCompiler.PathOrganization;
+using FFXIVLooseTextureCompiler.Proteus;
 using FFXIVLooseTextureCompiler.Racial;
 using FFXIVLooseTextureCompiler.Sub_Utilities;
 using FFXIVVoicePackCreator;
@@ -74,10 +75,23 @@ namespace FFXIVLooseTextureCompiler {
         private bool isSimpleMode = true;
         private BulkTexManager _exportTexManager;
         private string _lastGroupName;
+        // Captured when an export starts so the worker thread exports the mode that was selected at click time.
+        private bool _proteusExportMode;
+        private bool _proteusExportSucceeded;
+        private bool _tbseMapsDownloadInProgress;
 
         public string VersionText { get; private set; }
         public bool LockDuplicateGeneration { get => lockDuplicateGeneration; set => lockDuplicateGeneration = value; }
         public bool IsSimpleMode { get => isSimpleMode; set => isSimpleMode = value; }
+        /// <summary>Whether exports write a Proteus overlay mod instead of baked loose textures.</summary>
+        public bool ProteusExportEnabled {
+            get => proteusExportCheckBox.Checked;
+            set {
+                if (proteusExportCheckBox.Checked != value) {
+                    proteusExportCheckBox.Checked = value;
+                }
+            }
+        }
         #endregion
         #region Main Window Events
         public MainWindow() {
@@ -94,6 +108,7 @@ namespace FFXIVLooseTextureCompiler {
             textureProcessor.OnStartedProcessing += TextureProcessor_OnStartedProcessing;
             textureProcessor.OnError += TextureProcessor_OnError;
             Racial.RacePaths.otopopNoticeTriggered += RacePaths_otopopNoticeTriggered;
+            TbseTransferMaps.MapsMissing += TbseTransferMaps_MapsMissing;
             
             ToolStripMenuItem bakeTransferMapOtopopToRelalaToolStripMenuItem = new ToolStripMenuItem("Bake Map: Otopop → Relala");
             bakeTransferMapOtopopToRelalaToolStripMenuItem.Click += async (s, e) => { await BakeTransferMapHelper("Otopop → Relala", "otopop_to_relala_transfer.tif", XNormal.BakeTransferMapOtopopToRelala); };
@@ -122,8 +137,50 @@ namespace FFXIVLooseTextureCompiler {
             await WFTranslator.Show(e);
         }
 
+        /// <summary>Progress sink for ProteusNativeExporter.WriteMod, marshalled onto the UI thread.</summary>
+        private void ProteusExportLog(string message) {
+            Console.WriteLine(message);
+            if (exportLabel.InvokeRequired) {
+                try {
+                    exportLabel.Invoke(new Action<string>(ProteusExportLog), message);
+                } catch {
+                    // The form can close mid-export; a lost progress line is not worth crashing over.
+                }
+                return;
+            }
+            exportLabel.AutoSize = true;
+            exportLabel.Text = message;
+            if (exportProgress.Visible && exportProgress.Value < exportProgress.Maximum) {
+                exportProgress.Value++;
+            }
+        }
+
         private async void RacePaths_otopopNoticeTriggered(object? sender, EventArgs e) {
             await WFTranslator.Show("By using Otopop you agree to the following:\r\n\r\nYou are not making a NSFW mod. \r\n\r\nCommercial mod releases require a commercial license from the Otopop creator.");
+        }
+
+        /// <summary>Offers to fetch Solona's bibo/TBSE cross-body maps when a conversion or Proteus glow scroll needs one.</summary>
+        private async void TbseTransferMaps_MapsMissing(string fileName) {
+            if (_tbseMapsDownloadInProgress) {
+                return;
+            }
+            _tbseMapsDownloadInProgress = true;
+            try {
+                DialogResult answer = await WFTranslator.Show("The cross-body transfer map '" + fileName + "' is missing.\r\n\r\n" +
+                    "Download it now from the Proteus release channel? It is about 12 MB and only needs to happen once.",
+                    VersionText, MessageBoxButtons.YesNo);
+                if (answer == DialogResult.Yes) {
+                    bool installed = await TbseTransferMaps.EnsureTbseMapsAsync(
+                        message => Console.WriteLine(message), null!, CancellationToken.None, penumbraModPath ?? "");
+                    await WFTranslator.Show(installed
+                        ? "Cross-body transfer maps installed."
+                        : "Failed to install the cross-body transfer maps. You can retry after the next export.", VersionText);
+                }
+            } catch {
+                // A declined prompt or a closed form must not wedge the flag.
+            } finally {
+                _tbseMapsDownloadInProgress = false;
+            }
         }
 
         private async void MainWindow_FormClosing(object sender, FormClosingEventArgs e) {
@@ -209,7 +266,10 @@ namespace FFXIVLooseTextureCompiler {
         }
 
         private async void processGeneration_RunWorkerCompleted(object sender, System.ComponentModel.RunWorkerCompletedEventArgs e) {
-            ExportMeta();
+            // The Proteus export writes its own loose meta.json; a grouped meta would strand the sidecar's mod.
+            if (!_proteusExportMode) {
+                ExportMeta();
+            }
             await Task.Delay(1000);
             await PenumbraHttpApi.Reload(modPath, modNameTextBox.Text);
             await Task.Delay(1000);
@@ -231,6 +291,10 @@ namespace FFXIVLooseTextureCompiler {
             if (willCloseWhenComplete) {
                 hasSaved = true;
                 Close();
+            } else if (_proteusExportMode) {
+                await WFTranslator.Show(_proteusExportSucceeded
+                    ? "Proteus mod exported in " + stopwatch.Elapsed + "! Proteus will composite the overlays in game."
+                    : "Proteus export finished, but no overlay layers were found to write.", VersionText);
             } else if (finalizeResults) {
                 await WFTranslator.Show("Export completed in " + stopwatch.Elapsed + "!");
             }
@@ -240,7 +304,7 @@ namespace FFXIVLooseTextureCompiler {
             if (isNetworkSync) {
                 SendModOverNetwork();
             }
-            if (!isSimpleMode) {
+            if (!isSimpleMode && !_proteusExportMode) {
                 if (_exportTexManager == null || _exportTexManager.IsDisposed) {
                     _exportTexManager = new BulkTexManager();
                 } else {
@@ -272,8 +336,14 @@ namespace FFXIVLooseTextureCompiler {
         }
 
         private async void processGeneration_DoWork(object sender, System.ComponentModel.DoWorkEventArgs e) {
-            _exportedGroups = textureProcessor.Export(textureSets, groupOptionTypes, modPath, choiceTypeIndex,
-                bakeNormalsChecked, generatingMulti, finalizeResults);
+            if (_proteusExportMode) {
+                // Proteus composites the layer stacks at runtime, so write the sidecar and PNGs instead of baking .tex files.
+                _proteusExportSucceeded = ProteusNativeExporter.WriteMod(textureSets, modPath, modNameTextBox.Text,
+                    textureProcessor.ExportScale, ProteusExportLog);
+            } else {
+                _exportedGroups = textureProcessor.Export(textureSets, groupOptionTypes, modPath, choiceTypeIndex,
+                    bakeNormalsChecked, generatingMulti, finalizeResults);
+            }
             processGeneration.CancelAsync();
         }
         private async void processGeneration_ProgressChanged(object sender, System.ComponentModel.ProgressChangedEventArgs e) {
@@ -313,6 +383,7 @@ namespace FFXIVLooseTextureCompiler {
             GetDefaultMode();
             GetFastUVTransferConfig();
             GetExportBC7Config();
+            GetProteusExportConfig();
             CheckForCommandArguments();
             VersionText = (await WFTranslator.String(Application.ProductName)) + " " + Program.Version;
             WFTranslator.ParentForm = this;
@@ -366,6 +437,8 @@ namespace FFXIVLooseTextureCompiler {
                         choiceTypeIndex = generationType.SelectedIndex;
                         bakeNormalsChecked = bakeNormals.Checked;
                         generatingMulti = generatMaskCheckBox.Checked;
+                        _proteusExportMode = proteusExportCheckBox.Checked;
+                        _proteusExportSucceeded = false;
                         stopwatch.Start();
                         processGeneration.RunWorkerAsync();
                     } else {
@@ -555,7 +628,7 @@ namespace FFXIVLooseTextureCompiler {
                     isSimpleMode = false;
                 }
             } else {
-                path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncher\\pluginConfigs\\Penumbra.json");
+                path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncher\\pluginConfigs\\Penumbra\\config\\penumbra.json");
                 if (File.Exists(path)) {
                     using (StreamReader reader = new StreamReader(path)) {
                         PenumbraModPath modPath = JsonConvert.DeserializeObject<PenumbraModPath>(reader.ReadToEnd());
@@ -564,7 +637,7 @@ namespace FFXIVLooseTextureCompiler {
                         }
                     }
                 } else {
-                    path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncherCN\\pluginConfigs\\Penumbra.json");
+                    path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncherCN\\pluginConfigs\\Penumbra\\config\\penumbra.json");
                     if (File.Exists(path)) {
                         using (StreamReader reader = new StreamReader(path)) {
                             PenumbraModPath modPath = JsonConvert.DeserializeObject<PenumbraModPath>(reader.ReadToEnd());
@@ -649,6 +722,43 @@ namespace FFXIVLooseTextureCompiler {
             if (textureProcessor != null) {
                 textureProcessor.UseFastUVTransfer = useFastUVTransferToolStripMenuItem.Checked;
             }
+        }
+
+        public async void GetProteusExportConfig() {
+            string dataPath = Application.UserAppDataPath.Replace(Application.ProductVersion, null);
+            string path = Path.Combine(dataPath, @"ProteusExport.config");
+            bool exportProteus = false;
+            if (File.Exists(path)) {
+                using (StreamReader reader = new StreamReader(path)) {
+                    if (bool.TryParse(reader.ReadLine(), out bool result)) {
+                        exportProteus = result;
+                    }
+                }
+            }
+            proteusExportCheckBox.Checked = exportProteus;
+            UpdateBakeOnlyControlsEnabled();
+        }
+
+        public async void WriteProteusExportConfig() {
+            string dataPath = Application.UserAppDataPath.Replace(Application.ProductVersion, null);
+            using (StreamWriter writer = new StreamWriter(Path.Combine(dataPath, @"ProteusExport.config"))) {
+                writer.WriteLine(proteusExportCheckBox.Checked);
+            }
+        }
+
+        private void proteusExportCheckBox_CheckedChanged(object sender, EventArgs e) {
+            hasDoneReload = false;
+            WriteProteusExportConfig();
+            UpdateBakeOnlyControlsEnabled();
+        }
+
+        /// <summary>The bake pipeline options only apply to loose texture exports, so they dim out in Proteus mode.</summary>
+        private void UpdateBakeOnlyControlsEnabled() {
+            bool bakeMode = !proteusExportCheckBox.Checked;
+            generationType.Enabled = bakeMode;
+            label5.Enabled = bakeMode;
+            bakeNormals.Enabled = bakeMode;
+            generatMaskCheckBox.Enabled = bakeMode;
         }
         public async void WriteDefaultMode() {
             string dataPath = Application.UserAppDataPath.Replace(Application.ProductVersion, null);

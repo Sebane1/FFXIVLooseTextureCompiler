@@ -49,6 +49,7 @@
             toolsToolStripMenuItem = new ToolStripMenuItem();
             convertPictureToEyeMultiToolStripMenuItem = new ToolStripMenuItem();
             legacyMakeupSalvagerToolStripMenuItem = new ToolStripMenuItem();
+            proteusExportToolStripMenuItem = new ToolStripMenuItem();
             modShareToolStripMenuItem = new ToolStripMenuItem();
             enableModShareToolStripMenuItem = new ToolStripMenuItem();
             creditsToolStripMenuItem = new ToolStripMenuItem();
@@ -267,7 +268,7 @@
             // 
             // toolsToolStripMenuItem
             // 
-            toolsToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { convertPictureToEyeMultiToolStripMenuItem, legacyMakeupSalvagerToolStripMenuItem });
+            toolsToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { convertPictureToEyeMultiToolStripMenuItem, legacyMakeupSalvagerToolStripMenuItem, proteusExportToolStripMenuItem });
             toolsToolStripMenuItem.Name = "toolsToolStripMenuItem";
             toolsToolStripMenuItem.Size = new Size(46, 20);
             toolsToolStripMenuItem.Text = "Tools";
@@ -285,6 +286,14 @@
             legacyMakeupSalvagerToolStripMenuItem.Size = new Size(233, 22);
             legacyMakeupSalvagerToolStripMenuItem.Text = "Legacy Makeup Salvager";
             legacyMakeupSalvagerToolStripMenuItem.Click += legacyMakeupSalvagerToolStripMenuItem_Click;
+            // 
+            // proteusExportToolStripMenuItem
+            // 
+            proteusExportToolStripMenuItem.Name = "proteusExportToolStripMenuItem";
+            proteusExportToolStripMenuItem.Size = new Size(233, 22);
+            proteusExportToolStripMenuItem.Text = "Proteus Export";
+            proteusExportToolStripMenuItem.CheckOnClick = true;
+            proteusExportToolStripMenuItem.Click += proteusExportToolStripMenuItem_Click;
             // 
             // modShareToolStripMenuItem
             // 
@@ -494,6 +503,7 @@
         private ToolStripMenuItem toolsToolStripMenuItem;
         private ToolStripMenuItem convertPictureToEyeMultiToolStripMenuItem;
         private ToolStripMenuItem legacyMakeupSalvagerToolStripMenuItem;
+        private ToolStripMenuItem proteusExportToolStripMenuItem;
         private Label label3;
         private Label label4;
         private Label label5;

@@ -47,6 +47,7 @@ namespace FFXIVLooseTextureCompiler {
         public async void RefreshValues() {
             if (Visible) {
                 mainWindow.IsSimpleMode = true;
+                proteusExportToolStripMenuItem.Checked = mainWindow.ProteusExportEnabled;
                 Text = mainWindow.VersionText;
                 mainWindow.BaseBodyList.SelectedIndex = 1;
                 if (mainWindow.TextureList.Items.Count == 0) {
@@ -310,6 +311,10 @@ namespace FFXIVLooseTextureCompiler {
 
         private void legacyMakeupSalvagerToolStripMenuItem_Click(object sender, EventArgs e) {
             mainWindow.legacyMakeupSalvagerToolStripMenuItem_Click(sender, e);
+        }
+
+        private void proteusExportToolStripMenuItem_Click(object sender, EventArgs e) {
+            mainWindow.ProteusExportEnabled = proteusExportToolStripMenuItem.Checked;
         }
 
         private void exportPanel_Paint(object sender, PaintEventArgs e) {

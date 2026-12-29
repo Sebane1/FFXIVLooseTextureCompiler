@@ -190,6 +190,7 @@ namespace FFXIVLooseTextureCompiler {
             exportProgress = new ProgressBar();
             bakeNormals = new CheckBox();
             generatMaskCheckBox = new CheckBox();
+            proteusExportCheckBox = new CheckBox();
             bounds = new FFXIVVoicePackCreator.FilePicker();
             discordButton = new Button();
             faceExtraList = new ComboBox();
@@ -1617,6 +1618,19 @@ namespace FFXIVLooseTextureCompiler {
             finalizeButton.UseVisualStyleBackColor = true;
             finalizeButton.Click += finalizeButton_Click;
             // 
+            // proteusExportCheckBox
+            // 
+            proteusExportCheckBox.Anchor = AnchorStyles.Bottom;
+            proteusExportCheckBox.AutoSize = true;
+            proteusExportCheckBox.Location = new Point(512, 589);
+            proteusExportCheckBox.Name = "proteusExportCheckBox";
+            proteusExportCheckBox.Size = new Size(105, 19);
+            proteusExportCheckBox.TabIndex = 58;
+            proteusExportCheckBox.Text = "Proteus Export";
+            proteusExportCheckBox.UseVisualStyleBackColor = true;
+            helperToolTip.SetToolTip(proteusExportCheckBox, "Exports a Proteus overlay mod instead of baking loose textures. Proteus composites the overlays in game at runtime, so recipients need the Proteus plugin installed.");
+            proteusExportCheckBox.CheckedChanged += proteusExportCheckBox_CheckedChanged;
+            // 
             // auraFaceScalesDropdown
             // 
             auraFaceScalesDropdown.FormattingEnabled = true;
@@ -1891,6 +1905,7 @@ namespace FFXIVLooseTextureCompiler {
             Controls.Add(glow);
             Controls.Add(discordButton);
             Controls.Add(bounds);
+            Controls.Add(proteusExportCheckBox);
             Controls.Add(generatMaskCheckBox);
             Controls.Add(bakeNormals);
             Controls.Add(label5);
@@ -1999,6 +2014,7 @@ namespace FFXIVLooseTextureCompiler {
         private ProgressBar exportProgress;
         private CheckBox bakeNormals;
         private CheckBox generatMaskCheckBox;
+        private CheckBox proteusExportCheckBox;
         private ToolStripMenuItem bulkReplaceToolStripMenuItem;
         private ToolStripMenuItem editToolStripMenuItem;
         private ToolStripMenuItem findAndBulkReplaceToolStripMenuItem;
